@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/navigation/app_routes.dart';
 import '../../../core/models/core_payment.dart' show CorePaymentType;
 import '../../../core/models/core_membership_plan.dart';
 import '../../../core/repositories/core_membership_plan_repository.dart';
@@ -17,8 +19,6 @@ import 'register_payment_summary_screen.dart';
 import 'register_personal_data_screen.dart';
 import 'register_plan_selection_screen.dart';
 import 'register_previous_inscription_screen.dart';
-import '../../home/screens/home_screen.dart';
-import '../../login/screens/login_screen.dart';
 
 /// Contenedor del wizard: mantiene los datos de cada paso en UserFormData.
 class InscriptionScreen extends StatefulWidget {
@@ -187,10 +187,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       );
       if (shouldExit != true || !mounted) return;
     }
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-      (_) => false,
-    );
+    context.go(AppRoutes.login);
   }
 
   Future<void> _continueFromCurrentStep() async {
@@ -383,10 +380,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
             ScaffoldMessenger.of(context)
                 .showSnackBar(SnackBar(content: Text(message)));
           }
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const HomeScreen()),
-            (_) => false,
-          );
+          context.go(AppRoutes.home);
         case Error<
           MemberInscriptionError,
           (String clientUid, String? checkoutUrl)

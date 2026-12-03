@@ -1,7 +1,9 @@
+import 'package:champions_ring_app/core/navigation/app_routes.dart';
 import 'package:champions_ring_app/features/inscription/screens/inscription_screen.dart';
 import 'package:champions_ring_app/features/inscription/widgets/selectable_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
   testWidgets('previous members see the account validation notice', (
@@ -94,7 +96,23 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: InscriptionScreen()));
+    final router = GoRouter(
+      initialLocation: AppRoutes.register,
+      routes: [
+        GoRoute(
+          path: AppRoutes.register,
+          builder: (context, state) => const InscriptionScreen(),
+        ),
+        GoRoute(
+          path: AppRoutes.login,
+          builder: (context, state) =>
+              const Scaffold(body: Text('Pantalla de inicio de sesión')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byType(SelectableCard).last);
@@ -116,6 +134,6 @@ void main() {
     await tester.tap(find.text('Salir'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Bienvenido de nuevo'), findsOneWidget);
+    expect(find.text('Pantalla de inicio de sesión'), findsOneWidget);
   });
 }

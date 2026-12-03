@@ -1,11 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/navigation/drawer_navigation.dart';
+import '../../../core/navigation/app_routes.dart';
 import '../models/home_dashboard_data.dart';
 import '../repositories/home_repository.dart';
-import '../../login/screens/login_screen.dart';
-import './profile_screen.dart';
-import './documents_screen.dart';
 import '../widgets/membership_status_view.dart';
 
 const Color _rojo = Color(0xFFEA3A3F);
@@ -15,8 +15,9 @@ const Color _gris = Color(0xFF6B6B6B);
 
 class HomeScreen extends StatefulWidget {
   final HomeRepository? repository;
+  final Widget child;
 
-  const HomeScreen({super.key, this.repository});
+  const HomeScreen({super.key, required this.child, this.repository});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -26,33 +27,37 @@ class _HomeScreenState extends State<HomeScreen> {
   late final HomeRepository _repository;
   String? _dashboardUid;
   Stream<HomeDashboardData?>? _dashboardStream;
-  int _selectedIndex = 0;
 
   final List<_MenuOption> _options = const [
     _MenuOption(
       title: 'Inicio',
       icon: Icons.dashboard_outlined,
       section: 'GENERAL',
+      path: AppRoutes.home,
     ),
     _MenuOption(
       title: 'Mi perfil',
       icon: Icons.person_outline,
       section: 'MI CUENTA',
+      path: AppRoutes.profile,
     ),
     _MenuOption(
       title: 'Documentos oficiales',
       icon: Icons.folder_outlined,
       section: 'MI CUENTA',
+      path: AppRoutes.documents,
     ),
     _MenuOption(
       title: 'Tienda y equipamiento',
       icon: Icons.shopping_bag_outlined,
       section: 'COMPRAS',
+      path: AppRoutes.store,
     ),
     _MenuOption(
       title: 'Mis compras',
       icon: Icons.receipt_long_outlined,
       section: 'COMPRAS',
+      path: AppRoutes.purchases,
     ),
   ];
 
@@ -75,21 +80,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!mounted) return;
 
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-      (route) => false,
-    );
-  }
-
-  void _seleccionarOpcion(int index) {
-    setState(() => _selectedIndex = index);
+    context.go(AppRoutes.login);
   }
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
     final uid = user?.uid;
-    final dashboardStream = uid == null ? null : _dashboardFor(uid);
+    final currentPath = GoRouterState.of(context).uri.path;
+    final dashboardStream = uid == null || currentPath != AppRoutes.home
+        ? null
+        : _dashboardFor(uid);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -101,7 +102,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ? null
               : Drawer(
                   width: 285,
-                  child: SafeArea(child: _buildSidebar(user?.email ?? '')),
+                  child: SafeArea(
+                    child: _buildSidebar(user?.email ?? '', currentPath),
+                  ),
                 ),
           appBar: isDesktop
               ? null
@@ -137,9 +140,14 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
               children: [
                 if (isDesktop)
-                  SizedBox(width: 265, child: _buildSidebar(user?.email ?? '')),
+                  SizedBox(
+                    width: 265,
+                    child: _buildSidebar(user?.email ?? '', currentPath),
+                  ),
                 Expanded(
-                  child: dashboardStream == null
+                  child: currentPath != AppRoutes.home
+                      ? widget.child
+                      : dashboardStream == null
                       ? const Center(
                           child: Text('Inicia sesión para continuar.'),
                         )
@@ -170,10 +178,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               );
                             }
 
-                            return _buildContent(
+                            return _DashboardContent(
                               data: data,
                               uid: uid!,
                               isDesktop: isDesktop,
+                              onNavigate: (path) => context.go(path),
                             );
                           },
                         ),
@@ -186,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildSidebar(String email) {
+  Widget _buildSidebar(String email, String currentPath) {
     return Container(
       color: Colors.white,
       child: Column(
@@ -230,15 +239,15 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
               children: [
                 _buildSectionTitle('GENERAL'),
-                _buildMenuItem(0),
+                _buildMenuItem(0, currentPath),
                 const SizedBox(height: 18),
                 _buildSectionTitle('MI CUENTA'),
-                _buildMenuItem(1),
-                _buildMenuItem(2),
+                _buildMenuItem(1, currentPath),
+                _buildMenuItem(2, currentPath),
                 const SizedBox(height: 18),
                 _buildSectionTitle('COMPRAS'),
-                _buildMenuItem(3),
-                _buildMenuItem(4),
+                _buildMenuItem(3, currentPath),
+                _buildMenuItem(4, currentPath),
               ],
             ),
           ),
@@ -301,75 +310,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildMenuItem(int index) {
+  Widget _buildMenuItem(int index, String currentPath) {
     final option = _options[index];
-    final selected = _selectedIndex == index;
+    final selected = currentPath == option.path;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: ListTile(
-        selected: selected,
-        selectedTileColor: const Color(0xFFFFECEC),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        leading: Icon(option.icon, color: selected ? _rojo : _gris, size: 21),
-        title: Text(
-          option.title,
-          style: TextStyle(
-            color: selected ? _rojo : _texto,
-            fontSize: 13,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+    return Builder(
+      builder: (itemContext) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: ListTile(
+          selected: selected,
+          selectedTileColor: const Color(0xFFFFECEC),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
           ),
+          leading: Icon(option.icon, color: selected ? _rojo : _gris, size: 21),
+          title: Text(
+            option.title,
+            style: TextStyle(
+              color: selected ? _rojo : _texto,
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+            ),
+          ),
+          onTap: () {
+            navigateFromDrawer(itemContext, option.path);
+          },
         ),
-        onTap: () {
-          _seleccionarOpcion(index);
-
-          if (Scaffold.maybeOf(context)?.hasDrawer ?? false) {
-            Navigator.of(context).pop();
-          }
-        },
       ),
     );
-  }
-
-  Widget _buildContent({
-    required HomeDashboardData data,
-    required String uid,
-    required bool isDesktop,
-  }) {
-    switch (_selectedIndex) {
-      case 0:
-        return _DashboardContent(
-          data: data,
-          uid: uid,
-          isDesktop: isDesktop,
-          onNavigate: _seleccionarOpcion,
-        );
-
-      case 1:
-        return const ProfileScreen();
-
-      case 2:
-        return const DocumentsScreen();
-
-      case 3:
-        return const _SectionPlaceholder(
-          title: 'Tienda y equipamiento',
-          description:
-              'Aquí podrás consultar los artículos disponibles del gimnasio.',
-          icon: Icons.shopping_bag_outlined,
-        );
-
-      case 4:
-        return const _SectionPlaceholder(
-          title: 'Mis compras',
-          description:
-              'Aquí podrás consultar el estado y el historial de tus pedidos.',
-          icon: Icons.receipt_long_outlined,
-        );
-
-      default:
-        return const SizedBox.shrink();
-    }
   }
 }
 
@@ -377,7 +345,7 @@ class _DashboardContent extends StatelessWidget {
   final HomeDashboardData data;
   final String uid;
   final bool isDesktop;
-  final ValueChanged<int> onNavigate;
+  final ValueChanged<String> onNavigate;
 
   const _DashboardContent({
     required this.data,
@@ -543,25 +511,25 @@ class _DashboardContent extends StatelessWidget {
                     title: 'Mi perfil',
                     subtitle: 'Datos personales',
                     icon: Icons.person_outline,
-                    onTap: () => onNavigate(1),
+                    onTap: () => onNavigate(AppRoutes.profile),
                   ),
                   _QuickAction(
                     title: 'Documentos',
                     subtitle: 'INE, CURP y más',
                     icon: Icons.folder_outlined,
-                    onTap: () => onNavigate(2),
+                    onTap: () => onNavigate(AppRoutes.documents),
                   ),
                   _QuickAction(
                     title: 'Tienda',
                     subtitle: 'Ver equipamiento',
                     icon: Icons.shopping_bag_outlined,
-                    onTap: () => onNavigate(3),
+                    onTap: () => onNavigate(AppRoutes.store),
                   ),
                   _QuickAction(
                     title: 'Mis compras',
                     subtitle: 'Estado de pedidos',
                     icon: Icons.receipt_long_outlined,
-                    onTap: () => onNavigate(4),
+                    onTap: () => onNavigate(AppRoutes.purchases),
                   ),
                 ],
               ),
@@ -627,12 +595,13 @@ class _QuickAction extends StatelessWidget {
   }
 }
 
-class _SectionPlaceholder extends StatelessWidget {
+class SectionPlaceholder extends StatelessWidget {
   final String title;
   final String description;
   final IconData icon;
 
-  const _SectionPlaceholder({
+  const SectionPlaceholder({
+    super.key,
     required this.title,
     required this.description,
     required this.icon,
@@ -692,10 +661,12 @@ class _MenuOption {
   final String title;
   final IconData icon;
   final String section;
+  final String path;
 
   const _MenuOption({
     required this.title,
     required this.icon,
     required this.section,
+    required this.path,
   });
 }

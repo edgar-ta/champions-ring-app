@@ -1,22 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/navigation/app_routes.dart';
 import '../widgets/login_form.dart';
-import '../../inscription/screens/inscription_screen.dart';
-import '../../home/screens/home_screen.dart';
 
 class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
 
   void _goToHomeScreen(BuildContext context) {
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeScreen()),
-      (route) => false,
+    if (!context.mounted) return;
+
+    final destination = safeInternalDestination(
+      GoRouterState.of(context).uri.queryParameters['from'],
     );
+    context.go(destination ?? AppRoutes.home);
   }
 
   void _goToSignupScreen(BuildContext context) {
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => const InscriptionScreen()));
+    context.go(AppRoutes.register);
   }
 
   @override
