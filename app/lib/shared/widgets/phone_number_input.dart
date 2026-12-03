@@ -96,6 +96,8 @@ class _PhoneNumberInputState extends State<PhoneNumberInput> {
       ),
       child: Row(
         children: [
+          const Icon(Icons.phone_outlined, color: Color(0xFF6B6B6B), size: 20),
+          const SizedBox(width: 8),
           DropdownButtonHideUnderline(
             child: DropdownButton<PhoneCountryCode>(
               value: _country,

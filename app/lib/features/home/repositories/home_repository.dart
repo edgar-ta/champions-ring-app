@@ -11,59 +11,25 @@ class HomeRepository {
   HomeRepository({FirebaseFirestore? db})
     : _db = db ?? FirestoreInstance.instance;
 
-  Stream<HomeDashboardData?> watchDashboard(String uid) {
-    final clientDocument = _db.collection('clients').doc(uid);
-    final memberDocument = _db.collection('members').doc(uid);
+  Stream<String?> watchProfilePhotoUrl(String uid) {
+    return _db.collection('members').doc(uid).snapshots().map((snapshot) {
+      final member = snapshot.data();
+      if (member == null || member['deletionDate'] != null) return null;
 
-    return Stream<HomeDashboardData?>.multi((controller) {
-      DocumentSnapshot<Map<String, dynamic>>? clientSnapshot;
-      DocumentSnapshot<Map<String, dynamic>>? memberSnapshot;
-      var clientLoaded = false;
-      var memberLoaded = false;
-
-      void emitDashboard() {
-        if (!clientLoaded || !memberLoaded) return;
-
-        final client = clientSnapshot?.data();
-        if (client == null || client['deletionDate'] != null) {
-          controller.add(null);
-          return;
-        }
-
-        final member = memberSnapshot?.data();
-        final activeMember = member == null || member['deletionDate'] != null
-            ? null
-            : member;
-
-        try {
-          controller.add(
-            HomeDashboardData.fromFirestore(
-              client: client,
-              member: activeMember,
-            ),
-          );
-        } on Object catch (error, stackTrace) {
-          controller.addError(error, stackTrace);
-        }
+      final photoUrl = member['photoUrl'];
+      if (photoUrl == null) return null;
+      if (photoUrl is! String) {
+        throw const FormatException('El campo "photoUrl" debe ser texto.');
       }
+      return photoUrl;
+    });
+  }
 
-      final clientSubscription = clientDocument.snapshots().listen((snapshot) {
-        clientSnapshot = snapshot;
-        clientLoaded = true;
-        emitDashboard();
-      }, onError: controller.addError);
-      final memberSubscription = memberDocument.snapshots().listen((snapshot) {
-        memberSnapshot = snapshot;
-        memberLoaded = true;
-        emitDashboard();
-      }, onError: controller.addError);
-
-      controller.onCancel = () async {
-        await Future.wait([
-          clientSubscription.cancel(),
-          memberSubscription.cancel(),
-        ]);
-      };
+  Stream<HomeDashboardData?> watchDashboard(String uid) {
+    return _db.collection('clients').doc(uid).snapshots().map((snapshot) {
+      final client = snapshot.data();
+      if (client == null || client['deletionDate'] != null) return null;
+      return HomeDashboardData.fromFirestore(client: client);
     });
   }
 }

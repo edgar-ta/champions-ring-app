@@ -2,8 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/firebase/firestore_instance.dart';
 import 'document_image_preview_stub.dart'
     if (dart.library.html) 'document_image_preview_web.dart';
 
@@ -25,13 +25,12 @@ class DocumentsScreen extends StatelessWidget {
       );
     }
 
-    final userDocument = FirebaseFirestore.instanceFor(
-      app: FirebaseAuth.instance.app,
-      databaseId: 'default',
-    ).collection('users').doc(user.uid);
+    final memberDocument = FirestoreInstance.instance
+        .collection('members')
+        .doc(user.uid);
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: userDocument.snapshots(),
+      stream: memberDocument.snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Center(
@@ -52,29 +51,33 @@ class DocumentsScreen extends StatelessWidget {
           );
         }
 
+        final birthDate = data['birthDate'];
+        final isAdult =
+            birthDate is Timestamp && _isOfLegalAge(birthDate.toDate());
         final documents = <_OfficialDocument>[
           _OfficialDocument(
             title: 'INE — Parte frontal',
             description: 'Parte delantera de tu identificación.',
-            url: data['ine_front_url']?.toString() ?? '',
+            url: data['ineFrontUrl']?.toString() ?? '',
             icon: Icons.badge_outlined,
           ),
           _OfficialDocument(
             title: 'INE — Parte trasera',
             description: 'Parte trasera de tu identificación.',
-            url: data['ine_back_url']?.toString() ?? '',
+            url: data['ineBackUrl']?.toString() ?? '',
             icon: Icons.badge_outlined,
           ),
           _OfficialDocument(
             title: 'CURP',
             description: 'Documento de identificación CURP.',
-            url: data['curp_url']?.toString() ?? '',
+            url: data['curpUrl']?.toString() ?? '',
             icon: Icons.description_outlined,
+            disabled: isAdult,
           ),
           _OfficialDocument(
             title: 'Responsiva firmada',
             description: 'Firma registrada durante tu inscripción.',
-            url: data['signature_url']?.toString() ?? '',
+            url: data['waiverAgreementUrl']?.toString() ?? '',
             icon: Icons.draw_outlined,
           ),
         ];
@@ -122,12 +125,14 @@ class _OfficialDocument {
   final String description;
   final String url;
   final IconData icon;
+  final bool disabled;
 
   const _OfficialDocument({
     required this.title,
     required this.description,
     required this.url,
     required this.icon,
+    this.disabled = false,
   });
 }
 
@@ -138,76 +143,70 @@ class _DocumentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final available = document.url.trim().isNotEmpty;
+    final available = !document.disabled && document.url.trim().isNotEmpty;
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE8E8E8)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFE8E9),
-              borderRadius: BorderRadius.circular(12),
+    return Opacity(
+      opacity: document.disabled ? 0.45 : 1,
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE8E8E8)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFE8E9),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(document.icon, color: _rojo, size: 25),
             ),
-            child: Icon(document.icon, color: _rojo, size: 25),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  document.title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    color: _texto,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    document.title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                      color: _texto,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  available ? document.description : 'Documento no disponible.',
-                  style: const TextStyle(
-                    color: _gris,
-                    fontSize: 12,
-                    height: 1.4,
+                  const SizedBox(height: 5),
+                  Text(
+                    document.disabled
+                        ? 'No aplica para mayores de edad.'
+                        : available
+                        ? document.description
+                        : 'Documento no disponible.',
+                    style: const TextStyle(
+                      color: _gris,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
                   ),
-                ),
-                if (available) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          _showPreview(context, document);
-                        },
-                        icon: const Icon(Icons.visibility_outlined, size: 18),
-                        label: const Text('Ver documento'),
-                      ),
-                      TextButton.icon(
-                        onPressed: () {
-                          _openExternal(context, document.url);
-                        },
-                        icon: const Icon(Icons.open_in_new, size: 18),
-                        label: const Text('Abrir externamente'),
-                      ),
-                    ],
-                  ),
+                  if (available) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        _showPreview(context, document);
+                      },
+                      icon: const Icon(Icons.visibility_outlined, size: 18),
+                      label: const Text('Ver documento'),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -218,39 +217,6 @@ class _DocumentCard extends StatelessWidget {
         builder: (_) => _DocumentPreviewScreen(document: document),
       ),
     );
-  }
-
-  Future<void> _openExternal(BuildContext context, String value) async {
-    final uri = Uri.tryParse(value);
-
-    if (uri == null ||
-        !uri.hasScheme ||
-        (uri.scheme != 'https' && uri.scheme != 'http')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('El enlace del documento no es válido.')),
-      );
-      return;
-    }
-
-    try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-
-      if (!opened && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No se pudo abrir el documento externamente.'),
-          ),
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Ocurrió un error al abrir el documento.'),
-          ),
-        );
-      }
-    }
   }
 }
 
@@ -273,13 +239,6 @@ class _DocumentPreviewScreen extends StatelessWidget {
         title: Text(document.title),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
-        actions: [
-          IconButton(
-            tooltip: 'Abrir externamente',
-            icon: const Icon(Icons.open_in_new),
-            onPressed: isValidUrl ? () => _openExternal(context, uri) : null,
-          ),
-        ],
       ),
       body: Center(
         child: SingleChildScrollView(
@@ -308,9 +267,7 @@ class _DocumentPreviewScreen extends StatelessWidget {
       return const Padding(
         padding: EdgeInsets.all(24),
         child: Text(
-          'Este documento es un PDF y no se puede mostrar '
-          'directamente con el visor de imágenes.\n\n'
-          'Utiliza el botón superior para abrirlo externamente.',
+          'Este documento PDF no se puede previsualizar en la aplicación.',
           textAlign: TextAlign.center,
         ),
       );
@@ -363,24 +320,14 @@ class _DocumentPreviewScreen extends StatelessWidget {
       },
     );
   }
+}
 
-  Future<void> _openExternal(BuildContext context, Uri uri) async {
-    try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-
-      if (!opened && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se pudo abrir el documento.')),
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Ocurrió un error al abrir el documento.'),
-          ),
-        );
-      }
-    }
+bool _isOfLegalAge(DateTime birthDate) {
+  final today = DateTime.now();
+  var age = today.year - birthDate.year;
+  if (today.month < birthDate.month ||
+      (today.month == birthDate.month && today.day < birthDate.day)) {
+    age--;
   }
+  return age >= 18;
 }

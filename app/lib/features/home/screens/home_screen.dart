@@ -27,6 +27,8 @@ class _HomeScreenState extends State<HomeScreen> {
   late final HomeRepository _repository;
   String? _dashboardUid;
   Stream<HomeDashboardData?>? _dashboardStream;
+  String? _photoStreamUid;
+  Stream<String?>? _profilePhotoStream;
 
   final List<_MenuOption> _options = const [
     _MenuOption(
@@ -75,6 +77,14 @@ class _HomeScreenState extends State<HomeScreen> {
     return _dashboardStream!;
   }
 
+  Stream<String?> _profilePhotoFor(String uid) {
+    if (_photoStreamUid != uid) {
+      _photoStreamUid = uid;
+      _profilePhotoStream = _repository.watchProfilePhotoUrl(uid);
+    }
+    return _profilePhotoStream!;
+  }
+
   Future<void> _cerrarSesion() async {
     await FirebaseAuth.instance.signOut();
 
@@ -88,6 +98,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final user = FirebaseAuth.instance.currentUser;
     final uid = user?.uid;
     final currentPath = GoRouterState.of(context).uri.path;
+    final profilePhotoStream = uid == null ? null : _profilePhotoFor(uid);
     final dashboardStream = uid == null || currentPath != AppRoutes.home
         ? null
         : _dashboardFor(uid);
@@ -103,7 +114,11 @@ class _HomeScreenState extends State<HomeScreen> {
               : Drawer(
                   width: 285,
                   child: SafeArea(
-                    child: _buildSidebar(user?.email ?? '', currentPath),
+                    child: _buildSidebar(
+                      user?.email ?? '',
+                      currentPath,
+                      profilePhotoStream,
+                    ),
                   ),
                 ),
           appBar: isDesktop
@@ -142,7 +157,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (isDesktop)
                   SizedBox(
                     width: 265,
-                    child: _buildSidebar(user?.email ?? '', currentPath),
+                    child: _buildSidebar(
+                      user?.email ?? '',
+                      currentPath,
+                      profilePhotoStream,
+                    ),
                   ),
                 Expanded(
                   child: currentPath != AppRoutes.home
@@ -179,7 +198,6 @@ class _HomeScreenState extends State<HomeScreen> {
                             }
 
                             return _DashboardContent(
-                              data: data,
                               uid: uid!,
                               isDesktop: isDesktop,
                               onNavigate: (path) => context.go(path),
@@ -195,7 +213,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildSidebar(String email, String currentPath) {
+  Widget _buildSidebar(
+    String email,
+    String currentPath,
+    Stream<String?>? profilePhotoStream,
+  ) {
     return Container(
       color: Colors.white,
       child: Column(
@@ -256,10 +278,30 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                const CircleAvatar(
-                  radius: 19,
-                  backgroundColor: Color(0xFFFFE8E9),
-                  child: Icon(Icons.person_outline, color: _rojo),
+                StreamBuilder<String?>(
+                  stream: profilePhotoStream,
+                  builder: (context, snapshot) {
+                    final photoUrl = snapshot.data;
+                    final hasPhoto = photoUrl != null && photoUrl.isNotEmpty;
+                    return CircleAvatar(
+                      radius: 19,
+                      backgroundColor: const Color(0xFFFFE8E9),
+                      child: hasPhoto
+                          ? ClipOval(
+                              child: Image.network(
+                                photoUrl,
+                                width: 38,
+                                height: 38,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.person_outline,
+                                  color: _rojo,
+                                ),
+                              ),
+                            )
+                          : const Icon(Icons.person_outline, color: _rojo),
+                    );
+                  },
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -342,13 +384,11 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _DashboardContent extends StatelessWidget {
-  final HomeDashboardData data;
   final String uid;
   final bool isDesktop;
   final ValueChanged<String> onNavigate;
 
   const _DashboardContent({
-    required this.data,
     required this.uid,
     required this.isDesktop,
     required this.onNavigate,
@@ -356,26 +396,6 @@ class _DashboardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = '${data.name} ${data.lastName}'.trim();
-    final photoUrl = data.photoUrl;
-    final registrationPaid = data.inscriptionPaid;
-    final registrationColor = registrationPaid == null
-        ? _gris
-        : registrationPaid
-        ? const Color(0xFF20864B)
-        : _rojo;
-    final registrationTitle = switch (registrationPaid) {
-      true => 'Inscripción pagada',
-      false => 'Inscripción pendiente de pago',
-      null => 'Perfil de miembro no encontrado',
-    };
-    final registrationDescription = switch (registrationPaid) {
-      true => 'Tu inscripción aparece como pagada.',
-      false =>
-        'Consulta con recepción el estado de tu pago para confirmar tu acceso.',
-      null => 'No encontramos los datos de tu inscripción como miembro.',
-    };
-
     return SingleChildScrollView(
       padding: EdgeInsets.all(isDesktop ? 32 : 18),
       child: Center(
@@ -398,100 +418,6 @@ class _DashboardContent extends StatelessWidget {
                 style: TextStyle(color: _gris, fontSize: 14),
               ),
               const SizedBox(height: 26),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFFE8E8E8)),
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: isDesktop ? 34 : 28,
-                      backgroundColor: const Color(0xFFFFE8E9),
-                      backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                          ? NetworkImage(photoUrl)
-                          : null,
-                      child: photoUrl == null || photoUrl.isEmpty
-                          ? const Icon(Icons.person, color: _rojo, size: 32)
-                          : null,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            '¡Hola!',
-                            style: TextStyle(color: _gris, fontSize: 13),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            name.isEmpty ? 'Mi cuenta' : name,
-                            style: const TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            data.email,
-                            style: const TextStyle(color: _gris, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: registrationColor.withValues(alpha: 0.06),
-                  border: Border.all(
-                    color: registrationColor.withValues(alpha: 0.35),
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      registrationPaid == true
-                          ? Icons.check_circle_outline
-                          : registrationPaid == false
-                          ? Icons.info_outline
-                          : Icons.person_off_outlined,
-                      color: registrationColor,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            registrationTitle,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                              color: registrationColor,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            registrationDescription,
-                            style: const TextStyle(fontSize: 13, color: _gris),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 28),
               MembershipStatusView(uid: uid),
               const SizedBox(height: 28),
               const Text(

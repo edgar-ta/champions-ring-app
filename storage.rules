@@ -2,20 +2,47 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    match /members/{memberId}/{filePath=**} {
+    match /members/{memberId}/{fileName} {
       function isOwner() {
         return request.auth != null && request.auth.uid == memberId;
       }
 
-      allow read: if isOwner();
-      allow write: if isOwner()
+      function isImageFile() {
+        return fileName.matches(
+            '^(ine_front|ine_back|profile_picture)\\.(jpg|jpeg|png|webp)$'
+          )
+          || fileName.matches('^curp\\.(jpg|jpeg|png|webp)$');
+      }
+
+      function isKnownMemberFile() {
+        return isImageFile() || fileName == 'liability_waiver.pdf';
+      }
+
+      function hasValidImageUpload(maxBytes) {
+        return request.resource.size <= maxBytes
+          && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      }
+
+      allow read: if isOwner() && isKnownMemberFile();
+      allow create, update: if isOwner()
         && (
-          request.resource == null
+          (
+            fileName.matches(
+              '^(ine_front|ine_back|profile_picture)\\.(jpg|jpeg|png|webp)$'
+            )
+            && hasValidImageUpload(5 * 1024 * 1024)
+          )
           || (
-            request.resource.size <= 20 * 1024 * 1024
-            && request.resource.contentType.matches('image/(jpeg|png|webp)')
+            fileName.matches('^curp\\.(jpg|jpeg|png|webp)$')
+            && hasValidImageUpload(20 * 1024 * 1024)
+          )
+          || (
+            fileName == 'liability_waiver.pdf'
+            && request.resource.size <= 20 * 1024 * 1024
+            && request.resource.contentType == 'application/pdf'
           )
         );
+      allow delete: if isOwner() && isKnownMemberFile();
     }
   }
 }

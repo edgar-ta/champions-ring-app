@@ -112,13 +112,23 @@ service cloud.firestore {
 
     // Clients
     match /clients/{clientUid} {
-      // The registration transaction reads the document before creating it.
+      // Clients are stored under their Firebase Authentication UID.
       allow get: if request.auth != null
         && request.auth.uid == clientUid;
 
       allow create: if request.auth != null
         && request.auth.uid == clientUid
         && request.resource.data.uid == clientUid;
+
+      // The owner can edit only their own name fields from the profile screen.
+      allow update: if request.auth != null
+        && request.auth.uid == clientUid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'lastName'])
+        && request.resource.data.name is string
+        && request.resource.data.lastName is string;
+
+      allow delete: if false;
     }
 
     // Payment creation is available to authenticated users with a role document.
@@ -149,11 +159,15 @@ service cloud.firestore {
 
       // A member can create their own document.
       allow create: if request.auth != null
-        && request.auth.uid == memberUid;
+        && request.auth.uid == memberUid
+        && request.resource.data.uid == memberUid;
 
-      // A member can update their own information.
+      // Members can edit only their phone number from the profile screen.
       allow update: if request.auth != null
-        && request.auth.uid == memberUid;
+        && request.auth.uid == memberUid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['phone'])
+        && request.resource.data.phone is string;
 
       // Members cannot delete documents.
       allow delete: if false;

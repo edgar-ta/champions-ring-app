@@ -3,10 +3,10 @@ import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../models/member_inscription_data.dart';
 import '../../../shared/widgets/phone_number_input.dart';
+import '../../../shared/widgets/profile_photo_input.dart';
 import '../../../shared/ui/text_styles.dart';
 import '../../../shared/ui/colors.dart';
 
@@ -44,7 +44,6 @@ class PersonalDataFormState extends State<PersonalDataForm> {
   final _passwordCtrl = TextEditingController();
   final _passwordConfirmationCtrl = TextEditingController();
 
-  final _picker = ImagePicker();
   Uint8List? _photoBytes;
   String? _photoFormat;
   DateTime? _birthDate;
@@ -222,36 +221,6 @@ class PersonalDataFormState extends State<PersonalDataForm> {
     return null;
   }
 
-  Future<void> _pickPhoto() async {
-    final imagen = await _picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1080,
-      imageQuality: 85,
-    );
-
-    if (imagen == null) return;
-
-    final bytes = await imagen.readAsBytes();
-
-    if (bytes.length > 5 * 1024 * 1024) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('La foto de perfil no debe superar 5 MB.'),
-          ),
-        );
-      }
-      return;
-    }
-
-    setState(() {
-      _photoBytes = bytes;
-      final regexp = RegExp(r'\.([^.]+)$');
-      _photoFormat = regexp.firstMatch(imagen.name)?.group(1)?.toLowerCase();
-    });
-    widget.onChanged?.call();
-  }
-
   // Abre el calendario en español de México.
   Future<void> _pickBirthDate() async {
     final hoy = DateTime.now();
@@ -402,7 +371,18 @@ class PersonalDataFormState extends State<PersonalDataForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildInputField('Fotografía', _buildImageInput()),
+          _buildInputField(
+            'Fotografía',
+            ProfilePhotoInput(
+              initialBytes: _photoBytes,
+              initialFormat: _photoFormat,
+              onChanged: (bytes, format) {
+                _photoBytes = bytes;
+                _photoFormat = format;
+                widget.onChanged?.call();
+              },
+            ),
+          ),
 
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -609,103 +589,4 @@ class PersonalDataFormState extends State<PersonalDataForm> {
       ),
     );
   }
-
-  Widget _buildImageInput() {
-    return GestureDetector(
-      onTap: _pickPhoto,
-      child: CustomPaint(
-        painter: _DiscontinuousBorderPainter(),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  CircleAvatar(
-                    radius: 32,
-                    backgroundColor: const Color(0xFFE0E0E0),
-                    backgroundImage: _photoBytes != null
-                        ? MemoryImage(_photoBytes!)
-                        : null,
-                    child: _photoBytes == null
-                        ? const Icon(
-                            Icons.person,
-                            color: Colors.white,
-                            size: 36,
-                          )
-                        : null,
-                  ),
-                  Positioned(
-                    right: -2,
-                    bottom: -2,
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: const BoxDecoration(
-                        color: kRojo,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.camera_alt,
-                        color: Colors.white,
-                        size: 12,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 16),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Sube una selfie o foto clara',
-                      style: SharedTextStyles.inputHint,
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Formatos JPG, PNG. Rostro visible sin gorra ni lentes.',
-                      style: SharedTextStyles.inputHint,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Fondo gris claro con borde discontinuo y esquinas redondeadas.
-class _DiscontinuousBorderPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(16),
-    );
-
-    canvas.drawRRect(rrect, Paint()..color = const Color(0xFFF7F7F7));
-
-    final paint = Paint()
-      ..color = const Color(0xFFCFCFCF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-
-    final path = Path()..addRRect(rrect);
-
-    for (final metric in path.computeMetrics()) {
-      double d = 0;
-      while (d < metric.length) {
-        canvas.drawPath(metric.extractPath(d, d + 6), paint);
-        d += 10;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

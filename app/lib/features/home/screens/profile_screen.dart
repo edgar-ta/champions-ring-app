@@ -2,6 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/firebase/firestore_instance.dart';
+import '../../../shared/widgets/phone_number_input.dart';
+import '../../../shared/widgets/profile_photo_input.dart';
+
 const Color _red = Color(0xFFEA3A3F);
 const Color _background = Color(0xFFF5F5F5);
 const Color _grey = Color(0xFF6B6B6B);
@@ -17,19 +21,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _lastNameController = TextEditingController();
-  final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _birthDateController = TextEditingController();
 
-  final CollectionReference<Map<String, dynamic>> _users =
-      FirebaseFirestore.instanceFor(
-        app: FirebaseAuth.instance.app,
-        databaseId: "default",
-      ).collection('users');
+  final _db = FirestoreInstance.instance;
+  String _phoneValue = '';
+  String? _photoUrl;
+  bool? _inscriptionPaid;
 
   bool _loading = true;
   bool _saving = false;
   bool _initialized = false;
 
-  String? _documentId;
   String? _loadError;
 
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
@@ -44,7 +47,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     _nameController.dispose();
     _lastNameController.dispose();
-    _phoneController.dispose();
+    _emailController.dispose();
+    _birthDateController.dispose();
     super.dispose();
   }
 
@@ -62,23 +66,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     try {
-      // Primero busca el documento cuyo ID sea el UID.
-      final directDocument = await _users.doc(uid).get();
+      final snapshots = await Future.wait([
+        _db.collection('clients').doc(uid).get(),
+        _db.collection('members').doc(uid).get(),
+      ]);
+      final clientData = snapshots[0].data();
+      final memberData = snapshots[1].data();
 
-      if (directDocument.exists) {
-        _setProfile(directDocument.id, directDocument.data() ?? {});
-        return;
-      }
-
-      // Si no existe, busca el campo uid dentro de la colección.
-      final matchingDocuments = await _users
-          .where('uid', isEqualTo: uid)
-          .limit(1)
-          .get();
-
-      if (matchingDocuments.docs.isNotEmpty) {
-        final document = matchingDocuments.docs.first;
-        _setProfile(document.id, document.data());
+      if (clientData != null && memberData != null) {
+        _setProfile(clientData, memberData);
         return;
       }
 
@@ -87,9 +83,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       setState(() {
         _loading = false;
         _loadError =
-            'No se encontró un perfil asociado a esta cuenta. '
-            'Comprueba el UID de Firebase Authentication y el documento '
-            'guardado en Firestore.';
+            'No se encontraron los documentos clients/$uid y members/$uid '
+            'necesarios para el perfil.';
       });
     } on FirebaseException catch (error) {
       if (!mounted) return;
@@ -110,14 +105,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _setProfile(String documentId, Map<String, dynamic> data) {
+  void _setProfile(
+    Map<String, dynamic> clientData,
+    Map<String, dynamic> memberData,
+  ) {
     if (!mounted) return;
 
     setState(() {
-      _documentId = documentId;
-      _nameController.text = data['name']?.toString() ?? '';
-      _lastNameController.text = data['last_name']?.toString() ?? '';
-      _phoneController.text = data['phone']?.toString() ?? '';
+      _nameController.text = clientData['name']?.toString() ?? '';
+      _lastNameController.text = clientData['lastName']?.toString() ?? '';
+      _emailController.text = clientData['email']?.toString() ?? '';
+      _birthDateController.text = _formatDate(memberData['birthDate']);
+      _phoneValue = memberData['phone']?.toString() ?? '';
+      _photoUrl = memberData['photoUrl']?.toString();
+      final inscriptionPaid =
+          memberData['inscriptionPaid'] ?? memberData['inscriptionPayed'];
+      _inscriptionPaid = inscriptionPaid is bool ? inscriptionPaid : null;
 
       _initialized = true;
       _loading = false;
@@ -128,21 +131,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _saveChanges() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final documentId = _documentId;
+    final uid = _uid;
 
-    if (documentId == null) {
-      _showMessage('No se identificó el documento del perfil.');
+    if (uid == null) {
+      _showMessage('No hay una sesión iniciada.');
       return;
     }
 
     setState(() => _saving = true);
 
     try {
-      await _users.doc(documentId).update({
-        'name': _nameController.text.trim(),
-        'last_name': _lastNameController.text.trim(),
-        'phone': _phoneController.text.trim(),
-      });
+      final batch = _db.batch()
+        ..update(_db.collection('clients').doc(uid), {
+          'name': _nameController.text.trim(),
+          'lastName': _lastNameController.text.trim(),
+        })
+        ..update(_db.collection('members').doc(uid), {
+          'phone': _phoneValue.trim(),
+        });
+      await batch.commit();
 
       if (!mounted) return;
 
@@ -155,9 +162,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ? 'No tienes permiso para actualizar tus datos.'
             : 'No se pudieron guardar los cambios. Error: ${error.code}',
       );
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      _showMessage('Ocurrió un error al guardar los cambios.');
+      _showMessage('Ocurrió un error al guardar los cambios: $error');
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -260,6 +267,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   'Consulta y actualiza tus datos personales.',
                   style: TextStyle(color: _grey, fontSize: 14),
                 ),
+                const SizedBox(height: 20),
+                _buildInscriptionStatus(),
                 const SizedBox(height: 24),
                 Container(
                   width: double.infinity,
@@ -288,6 +297,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ],
                         ),
                         const SizedBox(height: 24),
+                        _buildPhotoField(),
+                        const SizedBox(height: 18),
                         _buildField(
                           label: 'Nombre(s)',
                           controller: _nameController,
@@ -301,11 +312,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         const SizedBox(height: 18),
                         _buildField(
-                          label: 'Teléfono',
-                          controller: _phoneController,
-                          icon: Icons.phone_outlined,
-                          keyboardType: TextInputType.phone,
+                          label: 'Correo electrónico',
+                          controller: _emailController,
+                          icon: Icons.mail_outline,
+                          keyboardType: TextInputType.emailAddress,
+                          enabled: false,
                         ),
+                        const SizedBox(height: 18),
+                        _buildField(
+                          label: 'Fecha de nacimiento',
+                          controller: _birthDateController,
+                          icon: Icons.calendar_today_outlined,
+                          enabled: false,
+                        ),
+                        const SizedBox(height: 18),
+                        _buildPhoneField(),
                         const SizedBox(height: 26),
                         SizedBox(
                           width: double.infinity,
@@ -341,34 +362,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 18),
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF4F4),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFFFD6D8)),
-                  ),
-                  child: const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.info_outline, color: _red),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'El correo electrónico, la fecha de nacimiento '
-                          'y los documentos oficiales no se modifican '
-                          'desde este formulario.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.5,
-                            color: _grey,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
@@ -382,6 +375,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required TextEditingController controller,
     required IconData icon,
     TextInputType keyboardType = TextInputType.text,
+    bool enabled = true,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -397,6 +391,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: 8),
         TextFormField(
           controller: controller,
+          enabled: enabled,
           keyboardType: keyboardType,
           textCapitalization: keyboardType == TextInputType.text
               ? TextCapitalization.words
@@ -422,14 +417,132 @@ class _ProfileScreenState extends State<ProfileScreen> {
               borderSide: const BorderSide(color: _red, width: 1.5),
             ),
           ),
-          validator: (value) {
-            if (value == null || value.trim().isEmpty) {
-              return 'Este campo es obligatorio.';
-            }
-            return null;
-          },
+          validator: enabled
+              ? (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Este campo es obligatorio.';
+                  }
+                  return null;
+                }
+              : null,
         ),
       ],
     );
+  }
+
+  Widget _buildPhoneField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Teléfono',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: _grey,
+          ),
+        ),
+        const SizedBox(height: 8),
+        PhoneNumberInput(
+          initialValue: _phoneValue,
+          onChanged: (value) => _phoneValue = value,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPhotoField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Fotografía',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: _grey,
+          ),
+        ),
+        const SizedBox(height: 8),
+        ProfilePhotoInput(imageUrl: _photoUrl, enabled: false),
+      ],
+    );
+  }
+
+  Widget _buildInscriptionStatus() {
+    final paid = _inscriptionPaid;
+    final color = paid == null
+        ? _grey
+        : paid
+        ? const Color(0xFF20864B)
+        : _red;
+    final title = switch (paid) {
+      true => 'Inscripción pagada',
+      false => 'Inscripción pendiente de pago',
+      null => 'Estado de inscripción no disponible',
+    };
+    final description = switch (paid) {
+      true => 'Tu inscripción aparece como pagada.',
+      false =>
+        'Consulta con recepción el estado de tu pago para confirmar tu acceso.',
+      null => 'No se encontró el estado de pago de tu inscripción.',
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            paid == true
+                ? Icons.check_circle_outline
+                : paid == false
+                ? Icons.info_outline
+                : Icons.person_off_outlined,
+            color: color,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  description,
+                  style: const TextStyle(fontSize: 13, color: _grey),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatDate(dynamic value) {
+    final date = switch (value) {
+      Timestamp timestamp => timestamp.toDate(),
+      DateTime dateTime => dateTime,
+      _ => null,
+    };
+
+    if (date == null) return '';
+
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
   }
 }
