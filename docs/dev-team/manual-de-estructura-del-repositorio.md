@@ -1,10 +1,10 @@
 # Manual de Estructura del Repositorio
 
-Versión 2.0.0
+Versión 2.1.0
 
 # 1. Objetivo
 
-El proyecto utiliza una estructura organizada por **features (funcionalidades)**. El objetivo es mantener relacionado en un mismo lugar todo el código correspondiente a una funcionalidad de la aplicación y facilitar el trabajo simultáneo de los integrantes del equipo.
+El proyecto utiliza una estructura organizada por **features (funcionalidades)** bajo el patrón **MVVM (Model–View–ViewModel)** en el frontend (`app/`) y una separación ligera **Command/Query** en repositorios y Cloud Functions (`functions/`). El objetivo es mantener relacionado en un mismo lugar todo el código correspondiente a una funcionalidad, desacoplar la interfaz gráfica de Firebase y facilitar el trabajo simultáneo del equipo.
 
 La estructura busca ser sencilla y adecuada para el tamaño actual del proyecto, evitando agregar capas o abstracciones innecesarias.
 
@@ -28,6 +28,7 @@ lib/
 │   │   ├── repositories/
 │   │   ├── screens/
 │   │   ├── services/
+│   │   ├── viewmodels/
 │   │   └── widgets/
 │   ├── members/
 │   ├── subscriptions/
@@ -96,6 +97,7 @@ authentication/
 ├── models/
 ├── repositories/
 ├── screens/
+├── viewmodels/
 └── widgets/
 ```
 
@@ -131,7 +133,17 @@ Ejemplos:
 
 Si el archivo representa una **pantalla completa**, debe ir en `screens/`.
 
-# 7. `<feature>/services/`
+# 7. `<feature>/viewmodels/`
+
+Contiene los **ViewModels** de la feature (clases `ChangeNotifier` cuando administran estado reactivo, o coordinadores ligeros de streams). Su responsabilidad es:
+
+- Exponer el estado de la vista (`loading`, `saving`, errores, datos formateados).
+- Ejecutar acciones del usuario delegando en `repositories/` o `services/`.
+- Mantener la vista (`screens/` y `widgets/`) libre de llamadas directas a Firebase o lógica de negocio.
+
+La vista observa al `ViewModel` mediante `ListenableBuilder` o `StreamBuilder`.
+
+# 8. `<feature>/services/`
 
 Contiene los servicios propios de la feature, encargados de ejecutar o coordinar operaciones que involucran lógica de negocio y que pueden utilizar uno o más repositories, servicios u otras dependencias.
 
@@ -224,7 +236,7 @@ Si un `enum` solamente tiene sentido dentro de una feature, debe permanecer dent
 
 # 10. `<feature>/repositories/`
 
-Los repositories contienen la lógica necesaria para **obtener o modificar datos**.
+Los repositories contienen la lógica necesaria para **obtener o modificar datos**, separando explícitamente lecturas (**Queries**) de escrituras (**Commands**) cuando la feature lo requiere (por ejemplo `fetchProfile` / `watchDashboard` vs `updateProfile` / `signOut`).
 
 Esta arquitectura permite mantener separada la interfaz de usuario de la lógica de acceso a datos.
 
