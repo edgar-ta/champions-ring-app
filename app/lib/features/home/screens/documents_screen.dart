@@ -1,9 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/firebase/firestore_instance.dart';
+import '../models/official_document.dart';
+import '../viewmodels/documents_viewmodel.dart';
 import 'document_image_preview_stub.dart'
     if (dart.library.html) 'document_image_preview_web.dart';
 
@@ -13,24 +12,24 @@ const Color _texto = Color(0xFF222222);
 const Color _gris = Color(0xFF6B6B6B);
 
 class DocumentsScreen extends StatelessWidget {
-  const DocumentsScreen({super.key});
+  final DocumentsViewModel? viewModel;
+  final String? uid;
+
+  const DocumentsScreen({super.key, this.viewModel, this.uid});
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final resolvedViewModel = viewModel ?? DocumentsViewModel();
+    final currentUid = uid ?? resolvedViewModel.currentUid;
 
-    if (user == null) {
+    if (currentUid == null) {
       return const Center(
         child: Text('Inicia sesión para consultar tus documentos.'),
       );
     }
 
-    final memberDocument = FirestoreInstance.instance
-        .collection('members')
-        .doc(user.uid);
-
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: memberDocument.snapshots(),
+    return StreamBuilder<List<OfficialDocument>?>(
+      stream: resolvedViewModel.watchDocuments(currentUid),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Center(
@@ -43,44 +42,13 @@ class DocumentsScreen extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
 
-        final data = snapshot.data?.data();
+        final documents = snapshot.data;
 
-        if (data == null) {
+        if (documents == null) {
           return const Center(
             child: Text('No se encontró la información de tu cuenta.'),
           );
         }
-
-        final birthDate = data['birthDate'];
-        final isAdult =
-            birthDate is Timestamp && _isOfLegalAge(birthDate.toDate());
-        final documents = <_OfficialDocument>[
-          _OfficialDocument(
-            title: 'INE — Parte frontal',
-            description: 'Parte delantera de tu identificación.',
-            url: data['ineFrontUrl']?.toString() ?? '',
-            icon: Icons.badge_outlined,
-          ),
-          _OfficialDocument(
-            title: 'INE — Parte trasera',
-            description: 'Parte trasera de tu identificación.',
-            url: data['ineBackUrl']?.toString() ?? '',
-            icon: Icons.badge_outlined,
-          ),
-          _OfficialDocument(
-            title: 'CURP',
-            description: 'Documento de identificación CURP.',
-            url: data['curpUrl']?.toString() ?? '',
-            icon: Icons.description_outlined,
-            disabled: isAdult,
-          ),
-          _OfficialDocument(
-            title: 'Responsiva firmada',
-            description: 'Firma registrada durante tu inscripción.',
-            url: data['waiverAgreementUrl']?.toString() ?? '',
-            icon: Icons.draw_outlined,
-          ),
-        ];
 
         return SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -120,30 +88,14 @@ class DocumentsScreen extends StatelessWidget {
   }
 }
 
-class _OfficialDocument {
-  final String title;
-  final String description;
-  final String url;
-  final IconData icon;
-  final bool disabled;
-
-  const _OfficialDocument({
-    required this.title,
-    required this.description,
-    required this.url,
-    required this.icon,
-    this.disabled = false,
-  });
-}
-
 class _DocumentCard extends StatelessWidget {
-  final _OfficialDocument document;
+  final OfficialDocument document;
 
   const _DocumentCard({required this.document});
 
   @override
   Widget build(BuildContext context) {
-    final available = !document.disabled && document.url.trim().isNotEmpty;
+    final available = document.isAvailable;
 
     return Opacity(
       opacity: document.disabled ? 0.45 : 1,
@@ -211,7 +163,7 @@ class _DocumentCard extends StatelessWidget {
     );
   }
 
-  void _showPreview(BuildContext context, _OfficialDocument document) {
+  void _showPreview(BuildContext context, OfficialDocument document) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _DocumentPreviewScreen(document: document),
@@ -221,7 +173,7 @@ class _DocumentCard extends StatelessWidget {
 }
 
 class _DocumentPreviewScreen extends StatelessWidget {
-  final _OfficialDocument document;
+  final OfficialDocument document;
 
   const _DocumentPreviewScreen({required this.document});
 
@@ -320,14 +272,4 @@ class _DocumentPreviewScreen extends StatelessWidget {
       },
     );
   }
-}
-
-bool _isOfLegalAge(DateTime birthDate) {
-  final today = DateTime.now();
-  var age = today.year - birthDate.year;
-  if (today.month < birthDate.month ||
-      (today.month == birthDate.month && today.day < birthDate.day)) {
-    age--;
-  }
-  return age >= 18;
 }

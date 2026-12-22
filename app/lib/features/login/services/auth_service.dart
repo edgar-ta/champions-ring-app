@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/login_credentials.dart';
+import '../repositories/auth_gateway.dart';
 
 class AuthException implements Exception {
   final String mensaje;
@@ -10,10 +11,15 @@ class AuthException implements Exception {
   String toString() => mensaje;
 }
 
-class AuthService {
+class AuthService implements AuthGateway {
   AuthService({FirebaseAuth? auth}) : _auth = auth ?? FirebaseAuth.instance;
 
   final FirebaseAuth _auth;
+
+  @override
+  Future<void> signIn(LoginCredentials credentials) async {
+    await logIn(credentials);
+  }
 
   Future<User> logIn(LoginCredentials credentials) async {
     try {
@@ -27,6 +33,7 @@ class AuthService {
     }
   }
 
+  @override
   Future<void> recoverPassword(String email) async {
     try {
       await _auth.sendPasswordResetEmail(email: email.trim());
@@ -35,7 +42,10 @@ class AuthService {
     }
   }
 
-  Future<void> logOut() => _auth.signOut();
+  @override
+  Future<void> signOut() => _auth.signOut();
+
+  Future<void> logOut() => signOut();
 
   String _translate(String code) {
     switch (code) {

@@ -54,6 +54,17 @@ void main() {
           ),
     );
 
+    void expectMissingDataError(
+      Result<MemberInscriptionError, (String, String?)> result,
+    ) {
+      expect(result, isA<Error<MemberInscriptionError, (String, String?)>>());
+      expect(
+        (result as Error<MemberInscriptionError, (String, String?)>)
+            .errorType,
+        MemberInscriptionError.missingInscriptionData,
+      );
+    }
+
     test('rechaza el estado inicial sin datos', () async {
       // ARRANGE
       const data = MemberInscriptionData();
@@ -62,11 +73,7 @@ void main() {
       final result = await service.signIn(data);
 
       // ASSERT
-      expect(result, isA<Error<MemberInscriptionError, String>>());
-      expect(
-        (result as Error<MemberInscriptionError, String>).errorType,
-        MemberInscriptionError.missingInscriptionData,
-      );
+      expectMissingDataError(result);
     });
 
     test('rechaza si falta la respuesta de inscripción previa', () async {
@@ -87,11 +94,7 @@ void main() {
       final result = await service.signIn(incompleteData);
 
       // ASSERT
-      expect(result, isA<Error<MemberInscriptionError, String>>());
-      expect(
-        (result as Error<MemberInscriptionError, String>).errorType,
-        MemberInscriptionError.missingInscriptionData,
-      );
+      expectMissingDataError(result);
     });
 
     test('rechaza documentos de identidad incompletos', () async {
@@ -119,11 +122,7 @@ void main() {
       final result = await service.signIn(data);
 
       // ASSERT
-      expect(result, isA<Error<MemberInscriptionError, String>>());
-      expect(
-        (result as Error<MemberInscriptionError, String>).errorType,
-        MemberInscriptionError.missingInscriptionData,
-      );
+      expectMissingDataError(result);
     });
 
     test('rechaza el CURP ausente para una persona menor de edad', () async {
@@ -142,11 +141,7 @@ void main() {
       final result = await service.signIn(data);
 
       // ASSERT
-      expect(result, isA<Error<MemberInscriptionError, String>>());
-      expect(
-        (result as Error<MemberInscriptionError, String>).errorType,
-        MemberInscriptionError.missingInscriptionData,
-      );
+      expectMissingDataError(result);
     });
 
     test('rechaza datos cuando falta la selección de pago', () async {
@@ -168,11 +163,7 @@ void main() {
       final result = await service.signIn(data);
 
       // ASSERT
-      expect(result, isA<Error<MemberInscriptionError, String>>());
-      expect(
-        (result as Error<MemberInscriptionError, String>).errorType,
-        MemberInscriptionError.missingInscriptionData,
-      );
+      expectMissingDataError(result);
     });
 
     test('rechaza transferencias directas sin referencia bancaria', () async {
@@ -190,11 +181,7 @@ void main() {
       final result = await service.signIn(data);
 
       // ASSERT
-      expect(result, isA<Error<MemberInscriptionError, String>>());
-      expect(
-        (result as Error<MemberInscriptionError, String>).errorType,
-        MemberInscriptionError.missingInscriptionData,
-      );
+      expectMissingDataError(result);
     });
   });
 }

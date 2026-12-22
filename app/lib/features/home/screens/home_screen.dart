@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,6 +5,7 @@ import '../../../core/navigation/drawer_navigation.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../models/home_dashboard_data.dart';
 import '../repositories/home_repository.dart';
+import '../viewmodels/home_viewmodel.dart';
 import '../widgets/membership_status_view.dart';
 
 const Color _rojo = Color(0xFFEA3A3F);
@@ -15,20 +15,22 @@ const Color _gris = Color(0xFF6B6B6B);
 
 class HomeScreen extends StatefulWidget {
   final HomeRepository? repository;
+  final HomeViewModel? viewModel;
   final Widget child;
 
-  const HomeScreen({super.key, required this.child, this.repository});
+  const HomeScreen({
+    super.key,
+    required this.child,
+    this.repository,
+    this.viewModel,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late final HomeRepository _repository;
-  String? _dashboardUid;
-  Stream<HomeDashboardData?>? _dashboardStream;
-  String? _photoStreamUid;
-  Stream<String?>? _profilePhotoStream;
+  late final HomeViewModel _viewModel;
 
   final List<_MenuOption> _options = const [
     _MenuOption(
@@ -66,27 +68,18 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _repository = widget.repository ?? HomeRepository();
+    _viewModel =
+        widget.viewModel ?? HomeViewModel(repository: widget.repository);
   }
 
-  Stream<HomeDashboardData?> _dashboardFor(String uid) {
-    if (_dashboardUid != uid) {
-      _dashboardUid = uid;
-      _dashboardStream = _repository.watchDashboard(uid);
-    }
-    return _dashboardStream!;
-  }
+  Stream<HomeDashboardData?> _dashboardFor(String uid) =>
+      _viewModel.dashboardFor(uid);
 
-  Stream<String?> _profilePhotoFor(String uid) {
-    if (_photoStreamUid != uid) {
-      _photoStreamUid = uid;
-      _profilePhotoStream = _repository.watchProfilePhotoUrl(uid);
-    }
-    return _profilePhotoStream!;
-  }
+  Stream<String?> _profilePhotoFor(String uid) =>
+      _viewModel.profilePhotoFor(uid);
 
   Future<void> _cerrarSesion() async {
-    await FirebaseAuth.instance.signOut();
+    await _viewModel.signOut();
 
     if (!mounted) return;
 
@@ -95,8 +88,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
-    final uid = user?.uid;
+    final uid = _viewModel.currentUid;
+    final email = _viewModel.currentEmail ?? '';
     final currentPath = GoRouterState.of(context).uri.path;
     final profilePhotoStream = uid == null ? null : _profilePhotoFor(uid);
     final dashboardStream = uid == null || currentPath != AppRoutes.home
@@ -115,7 +108,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   width: 285,
                   child: SafeArea(
                     child: _buildSidebar(
-                      user?.email ?? '',
+                      email,
                       currentPath,
                       profilePhotoStream,
                     ),
@@ -158,7 +151,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(
                     width: 265,
                     child: _buildSidebar(
-                      user?.email ?? '',
+                      email,
                       currentPath,
                       profilePhotoStream,
                     ),
